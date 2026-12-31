@@ -7,8 +7,9 @@ if(BUILD_SERVER)
 		# PAWN runtime
 		# ------------
 		set(PAWN_RUNTIME_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/pawn/source/amx")
+		include(pawn-switch.cmake)
 		add_library(pawn-runtime STATIC
-			${PAWN_RUNTIME_SRC_DIR}/amx.c
+			${CMAKE_CURRENT_BINARY_DIR}/amx.c
 			${PAWN_RUNTIME_SRC_DIR}/amxargs.c
 			${PAWN_RUNTIME_SRC_DIR}/amxaux.c
 			${PAWN_RUNTIME_SRC_DIR}/amxcons.c
