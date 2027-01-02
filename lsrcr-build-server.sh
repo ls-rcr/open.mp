@@ -59,6 +59,21 @@ fi
 echo "$TARGET" > "$BUILD_MARKER"
 
 if [ "$TARGET" = "linux" ]; then
+    # Fetch only the component sources. Their own open.mp submodules are for
+    # upstream releases; both components must use this checkout's interfaces.
+    component() {
+        local dir="$BUILD_DIR/$1" tag=$2 commit=$3
+        if [[ ! -d $dir/.git ]]; then
+            git clone --depth 1 --branch "$tag" "https://gitlab.com/wg1337-omp/$1.git" "$dir"
+        fi
+        if [[ $(git -C "$dir" rev-parse HEAD) != "$commit" || -n $(git -C "$dir" status --porcelain) ]]; then
+            echo "Expected clean $1 $tag ($commit) in $dir" >&2
+            exit 1
+        fi
+    }
+    component omp-gta-loader v1.1.0 2454766afbcaf091ad2baa3f1392e43cc0333d18
+    component omp-npc-physics v1.0.0 1b52704ed3d526fda726cc1cdd51766655990c97
+
     SUDO=""
     if [[ $HOST == linux ]]; then
         # Rootless Docker maps container root to the calling user.
@@ -98,7 +113,7 @@ if [ "$TARGET" = "linux" ]; then
         -e BUILD_TOOLS=0 \
         -e OMP_BUILD_VERSION=$OMP_BUILD_VERSION \
         -e OMP_BUILD_COMMIT=$OMP_BUILD_COMMIT \
-        "$DOCKER_IMAGE" sh "/code/$DOCKER_DIR/docker-entrypoint.sh"
+        "$DOCKER_IMAGE" sh "/code/$DOCKER_DIR/lsrcr-build.sh"
 
 elif [ "$TARGET" = "win32" ]; then
     # Upstream cmake-conan requires Conan 2 — same as CI and the Linux Docker image

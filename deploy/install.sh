@@ -2,7 +2,7 @@
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 1; }
-[[ $# == 1 || ( $# == 2 && $2 == --rollback ) ]] || die "Usage: $0 main|beta"
+[[ $# == 1 || ( $# == 2 && ( $2 == --rollback || $2 == --check ) ) ]] || die "Usage: $0 main|beta [--check]"
 case $1 in
     main) target=/home/samp/server_main; units=(samp-main.service) ;;
     beta) target=/home/samp/server_test; units=(samp-test.service samp-test-beta2.service) ;;
@@ -40,18 +40,33 @@ check_stopped() {
     done
 }
 
-check_stopped "$exe"
+if [[ ${2:-} != --check ]]; then check_stopped "$exe"; fi
+[[ -w . ]] || die "Cannot write to $target"
 [[ -f $exe && ! -L $exe && -d components && ! -L components ]] || die "Unexpected runtime layout"
 [[ ! -e .omp-old-components && ! -L .omp-old-components ]] || die "Inspect previous interrupted deployment"
 [[ ! -L $backup && ( ! -e $backup || -d $backup ) ]] || die "Invalid backup"
 
-# Only replace the default build's components. Fixes.so is optional and disabled.
+# Include both LS-RCR physics components in the same backup and swap.
+# Fixes.so is optional and disabled in this build.
 files=(omp-server)
 for name in '$CAPI' Actors Checkpoints Classes Console CustomModels Databases Dialogs \
-    GangZones LegacyConfig LegacyNetwork Menus NPCs Objects Pawn Pickups \
+    GangZones GTALoader LegacyConfig LegacyNetwork Menus NPCPhysics NPCs Objects Pawn Pickups \
     Recordings TextDraws TextLabels Timers Unicode Variables Vehicles; do
     files+=("components/$name.so")
 done
+for file in "${files[@]}"; do
+    current=$file
+    if [[ $file == omp-server ]]; then current=$exe; fi
+    [[ -f $current && -r $current && ! -L $current && -f $source/$file && ! -L $source/$file ]] ||
+        die "Missing, unreadable or linked runtime file: $file"
+    LC_ALL=C file -b "$source/$file" | grep -Eq '^ELF 32-bit LSB .*Intel (i386|80386)' ||
+        die "Expected Linux x86 binary: $file"
+done
+if [[ ${2:-} == --check ]]; then
+    echo "Checked ${#files[@]} runtime files for $target from $source. No files changed."
+    exit 0
+fi
+
 work=$(mktemp -d .omp-stage.XXXXXXXX)
 cleanup() {
     set +e
@@ -74,10 +89,6 @@ cp -a --no-preserve=ownership components "$work/new/"
 for file in "${files[@]}"; do
     current=$file
     if [[ $file == omp-server ]]; then current=$exe; fi
-    [[ -f $current && ! -L $current && -f $source/$file && ! -L $source/$file ]] ||
-        die "Missing or linked runtime file: $file"
-    LC_ALL=C file -b "$source/$file" | grep -Eq '^ELF 32-bit LSB .*Intel (i386|80386)' ||
-        die "Expected Linux x86 binary: $file"
     cp -p --no-preserve=ownership "$current" "$work/save/$file"
     install -m 755 "$source/$file" "$work/new/$file"
     cmp "$source/$file" "$work/new/$file"
