@@ -12,7 +12,7 @@ RUN \
         libstdc++-11-dev:i386 \
     && \
     useradd -m user && \
-    su user -c 'pip3 install --user conan'
+    pip3 install 'conan>=2,<3'
 
 COPY docker-entrypoint.sh /
 RUN sed -i 's/\r$//' /docker-entrypoint.sh && chmod +x /docker-entrypoint.sh
@@ -20,7 +20,6 @@ RUN sed -i 's/\r$//' /docker-entrypoint.sh && chmod +x /docker-entrypoint.sh
 USER user
 
 ENV CC=/usr/bin/clang-11 \
-    CXX=/usr/bin/clang++-11 \
-    PATH=~/.local/bin:${PATH}
+    CXX=/usr/bin/clang++-11
 
 CMD /docker-entrypoint.sh

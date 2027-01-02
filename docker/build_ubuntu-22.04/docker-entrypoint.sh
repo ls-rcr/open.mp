@@ -1,4 +1,8 @@
 #!/bin/sh
+# Older cached images installed Conan with pip --user.
+export PYTHONUSERBASE=/home/user/.local
+export PATH="$PYTHONUSERBASE/bin:$PATH"
+conan --version || { echo 'Conan unavailable; rerun with --rebuild.' >&2; exit 1; }
 [ -z $CONFIG ] && config=Release || config="$CONFIG"
 [ -z $BUILD_SHARED ] && build_shared=1 || build_shared="$BUILD_SHARED"
 [ -z $BUILD_SERVER ] && build_server=1 || build_server="$BUILD_SERVER"
@@ -19,4 +23,4 @@ cmake .. \
 cmake \
     --build . \
     --config $config \
-    --parallel $(nproc)
+    --parallel "${BUILD_JOBS:-$(nproc)}"

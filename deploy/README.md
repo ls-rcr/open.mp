@@ -6,6 +6,17 @@ Build with `bash lsrcr-build-server.sh --linux` from an admin-controlled checkou
 Use a clean build and verify it before maintenance. The `samp` account needs
 read/traverse access to the scripts and `build/Output/RelWithDebInfo/Server/`.
 
+To keep build output and Conan's cache on `/home`, create a dedicated directory
+once, then build as the checkout owner:
+
+```sh
+sudo install -d -o "$(id -un)" -g samp -m 2750 /home/lsrcr-build
+./lsrcr-build-server.sh --linux --build-dir /home/lsrcr-build --jobs 3 --memory 8g
+```
+
+For this layout use `sudo -u samp OMP_BUILD_DIR=/home/lsrcr-build ./deploy/install.sh beta`
+in place of the default install command below. Rollback always uses the local backup.
+
 During maintenance, pause automated deployments and stop the target manually.
 For `beta` both `samp-test` and `samp-test-beta2` must be inactive. For `main`
 stop `samp-main`. Keep starts blocked until the command finishes.

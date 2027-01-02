@@ -18,7 +18,7 @@ exec 9<.
 flock -n 9 || die "Another deployment is active"
 exe=omp-server-custom
 backup=.omp-backup
-source="$root/build/Output/RelWithDebInfo/Server"
+source="${OMP_BUILD_DIR:-$root/build}/Output/RelWithDebInfo/Server"
 if [[ ${2:-} == --rollback ]]; then
     [[ -d $backup ]] || die "No backup for $1"
     source=$backup
