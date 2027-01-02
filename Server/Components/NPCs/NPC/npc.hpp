@@ -417,6 +417,8 @@ public:
 	}
 
 private:
+	void stopMoveInternal();
+
 	// The NPC's player pointer.
 	IPlayer* player_;
 
@@ -530,7 +532,6 @@ private:
 	int hydraThrusterDirection_;
 	int vehicleGearState_;
 	float vehicleTrainSpeed_;
-	float vehicleHealth_;
 
 	// Packets
 	NetCode::Packet::PlayerFootSync footSync_;

@@ -90,7 +90,6 @@ NPC::NPC(NPCComponent* component, IPlayer* playerPtr)
 	, hydraThrusterDirection_(5000)
 	, vehicleGearState_(0)
 	, vehicleTrainSpeed_(0.0f)
-	, vehicleHealth_(1000.0f)
 	, playback_(nullptr)
 	, playbackPath_("npcmodes/recordings/")
 	, currentNode_(nullptr)
@@ -209,7 +208,7 @@ void NPC::setPosition(const Vector3& pos, bool immediateUpdate)
 
 	if (moving_)
 	{
-		move(targetPosition_, moveType_);
+		move(targetPosition_, moveType_, moveSpeed_, stopRange_);
 	}
 }
 
@@ -232,7 +231,7 @@ void NPC::setVehiclePosition(const Vector3& position, bool immediateUpdate)
 
 		if (moving_)
 		{
-			move(targetPosition_, moveType_);
+			move(targetPosition_, moveType_, moveSpeed_, stopRange_);
 		}
 	}
 }
@@ -253,7 +252,7 @@ void NPC::setRotation(const GTAQuat& rot, bool immediateUpdate)
 
 	if (moving_)
 	{
-		move(targetPosition_, moveType_);
+		move(targetPosition_, moveType_, moveSpeed_, stopRange_);
 	}
 }
 
@@ -276,7 +275,7 @@ void NPC::setVehicleRotation(const GTAQuat& rotation, bool immediateUpdate)
 
 		if (moving_)
 		{
-			move(targetPosition_, moveType_);
+			move(targetPosition_, moveType_, moveSpeed_, stopRange_);
 		}
 	}
 }
@@ -446,7 +445,7 @@ bool NPC::move(Vector3 pos, NPCMoveType moveType, float moveSpeed, float stopRan
 	removeKey(Key::WALK);
 
 	// Determine which speed to use based on moving type
-	float moveSpeed_ = moveSpeed;
+	moveSpeed_ = moveSpeed;
 	moveType_ = moveType;
 
 	if (moveType_ == NPCMoveType_Drive)
@@ -561,6 +560,17 @@ bool NPC::moveToPlayer(IPlayer& targetPlayer, NPCMoveType moveType, float moveSp
 
 void NPC::stopMove()
 {
+	stopMoveInternal();
+	// An entry animation has already been sent to players. Only cancel an approach
+	// that has not reached the vehicle yet.
+	if (!enteringVehicle_)
+	{
+		resetEnteringVehicle();
+	}
+}
+
+void NPC::stopMoveInternal()
+{
 	moving_ = false;
 	moveSpeed_ = 0.0f;
 	targetPosition_ = { 0.0f, 0.0f, 0.0f };
@@ -591,7 +601,7 @@ bool NPC::isMoving() const
 
 bool NPC::isMovingToPlayer(IPlayer& player) const
 {
-	return followingPlayer_ != nullptr;
+	return followingPlayer_ == &player;
 }
 
 void NPC::setSkin(int model)
@@ -639,7 +649,10 @@ unsigned int NPC::getInterior() const
 
 Vector3 NPC::getVelocity() const
 {
-	return player_->getPosition();
+	// Match the velocity in foot or driver sync. Passenger sync does not carry velocity.
+	const bool footSync = !vehicle_ || vehicleSeat_ == SEAT_NONE;
+	const bool driverMovement = vehicleSeat_ == 0 && moveType_ == NPCMoveType_Drive;
+	return moving_ && (footSync || driverMovement) ? velocity_ * 20.0f : velocity_;
 }
 
 void NPC::setVelocity(Vector3 velocity, bool update)
@@ -734,7 +747,7 @@ int NPC::getAmmo() const
 
 void NPC::setWeaponSkillLevel(PlayerWeaponSkill weaponSkill, int level)
 {
-	if (weaponSkill >= 11 || weaponSkill < 0)
+	if (weaponSkill >= 0 && weaponSkill < 11)
 	{
 		auto weaponData = getCustomWeaponInfo(weapon_);
 		if (weaponData)
@@ -1230,7 +1243,7 @@ void NPC::shoot(int hitId, PlayerBulletHitType hitType, uint8_t weapon, const Ve
 			auto npc = static_cast<NPC*>(npcComponent_->get(bulletData.hitID));
 			if (npc)
 			{
-				if (!dead_ && !invulnerable_)
+				if (!dead_ && !npc->isDead() && !npc->isInvulnerable())
 				{
 					bool eventResult = npcComponent_->emulatePlayerGiveDamageToNPCEvent(*player_, *npc, WeaponDamages[bulletData.weapon], weapon, BodyPart_Torso, true);
 					npc->processDamage(player_, WeaponDamages[bulletData.weapon], bulletData.weapon, BodyPart_Torso, eventResult);
@@ -1634,14 +1647,13 @@ void NPC::setVehicleHealth(float health)
 {
 	if (isInVehicle())
 	{
-		vehicleHealth_ = health;
 		vehicle_->setHealth(health);
 	}
 }
 
 float NPC::getVehicleHealth() const
 {
-	return isInVehicle() ? vehicleHealth_ : 0.0f;
+	return isInVehicle() ? vehicle_->getHealth() : 0.0f;
 }
 
 void NPC::setVehicleHydraThrusters(int direction)
@@ -2194,7 +2206,14 @@ void NPC::sendFootSync()
 	uint16_t upAndDown, leftAndRight, keys;
 	getKeys(upAndDown, leftAndRight, keys);
 
-	bool needsImmediateUpdate = footSync_.LeftRight != leftAndRight || footSync_.UpDown != upAndDown || footSync_.Keys != keys || footSync_.Position != position_ || footSync_.Rotation.q != rotation_.q || footSync_.HealthArmour.x != health_ || footSync_.HealthArmour.y != armour_ || footSync_.Weapon != weapon_ || footSync_.Velocity != velocity_ || footSync_.AnimationID != animationId_ || footSync_.AnimationFlags != animationFlags_ || footSync_.SpecialAction != specialAction_;
+	Vector3 syncVelocity = velocity_;
+	if (moving_)
+	{
+		// Same conversion as in sendDriverSync(): units per millisecond to units per 20 ms physics step.
+		syncVelocity *= 20.0f;
+	}
+
+	bool needsImmediateUpdate = footSync_.LeftRight != leftAndRight || footSync_.UpDown != upAndDown || footSync_.Keys != keys || footSync_.Position != position_ || footSync_.Rotation.q != rotation_.q || footSync_.HealthArmour.x != health_ || footSync_.HealthArmour.y != armour_ || footSync_.Weapon != weapon_ || footSync_.Velocity != syncVelocity || footSync_.AnimationID != animationId_ || footSync_.AnimationFlags != animationFlags_ || footSync_.SpecialAction != specialAction_;
 
 	auto generateFootSyncBitStream = [&](NetworkBitStream& bs)
 	{
@@ -2206,7 +2225,7 @@ void NPC::sendFootSync()
 		footSync_.HealthArmour.x = health_;
 		footSync_.HealthArmour.y = armour_;
 		footSync_.Weapon = weapon_;
-		footSync_.Velocity = velocity_;
+		footSync_.Velocity = syncVelocity;
 		footSync_.AnimationID = animationId_;
 		footSync_.AnimationFlags = animationFlags_;
 		footSync_.SpecialAction = specialAction_;
@@ -2264,6 +2283,7 @@ void NPC::sendDriverSync()
 	getKeys(upAndDown, leftAndRight, keys);
 
 	uint16_t vehicleID = vehicle_->getID();
+	const float vehicleHealth = vehicle_->getHealth();
 	Vector3 syncVelocity = velocity_;
 	if (moving_ && moveType_ == NPCMoveType_Drive)
 	{
@@ -2273,7 +2293,7 @@ void NPC::sendDriverSync()
 	}
 
 	// Check if immediate update is needed (basic comparison for now)
-	bool needsImmediateUpdate = driverSync_.LeftRight != leftAndRight || driverSync_.UpDown != upAndDown || driverSync_.Keys != keys || driverSync_.Position != position_ || driverSync_.Rotation.q != rotation_.q || driverSync_.PlayerHealthArmour.x != health_ || driverSync_.PlayerHealthArmour.y != armour_ || driverSync_.VehicleID != vehicleID || driverSync_.Velocity != syncVelocity || driverSync_.Health != vehicleHealth_;
+	bool needsImmediateUpdate = driverSync_.LeftRight != leftAndRight || driverSync_.UpDown != upAndDown || driverSync_.Keys != keys || driverSync_.Position != position_ || driverSync_.Rotation.q != rotation_.q || driverSync_.PlayerHealthArmour.x != health_ || driverSync_.PlayerHealthArmour.y != armour_ || driverSync_.VehicleID != vehicleID || driverSync_.Velocity != syncVelocity || driverSync_.Health != vehicleHealth;
 
 	auto generateDriverSyncBitStream = [&](NetworkBitStream& bs)
 	{
@@ -2286,7 +2306,7 @@ void NPC::sendDriverSync()
 		driverSync_.PlayerHealthArmour.x = health_;
 		driverSync_.PlayerHealthArmour.y = armour_;
 		driverSync_.Velocity = syncVelocity;
-		driverSync_.Health = vehicleHealth_;
+		driverSync_.Health = vehicleHealth;
 
 		driverSync_.Siren = uint8_t(useVehicleSiren_);
 		driverSync_.LandingGear = vehicleGearState_;
@@ -2591,16 +2611,24 @@ void NPC::advance(TimePoint now)
 		auto finalPos = position;
 		// auto finalPos = targetPosition_; // just copy this to use in setPosition, since stopMove resets it
 
+		// long tick: move the rest of the way to the stop range, same as the node playback above
+		const float distanceToArrival = std::max(0.0f, distanceToTarget - std::max(0.0f, stopRange_));
+		if (distanceToArrival > FLT_EPSILON)
+		{
+			finalPos = position + (toTarget / distanceToTarget) * distanceToArrival;
+		}
+
 		// If following a player, check autoRestart setting
 		bool wasFollowingPlayer = followingPlayer_ != nullptr;
 		if (!wasFollowingPlayer && !movingByPath_)
 		{
-			stopMove();
+			// Reaching the vehicle ends movement, but keeps the entry request for enterVehicle below.
+			stopMoveInternal();
 		}
 		else if (wasFollowingPlayer && !followAutoRestart_)
 		{
 			// If autoRestart is false, completely stop following
-			stopMove();
+			stopMoveInternal();
 		}
 		else if (wasFollowingPlayer)
 		{

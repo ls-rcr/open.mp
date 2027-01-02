@@ -93,7 +93,7 @@ inline bool canWeaponBeDoubleHanded(uint8_t weapon)
 
 inline bool isWeaponDoubleHanded(uint8_t weapon, int skillLevel)
 {
-	return canWeaponBeDoubleHanded(weapon) && skillLevel > 999;
+	return canWeaponBeDoubleHanded(weapon) && skillLevel >= 999;
 }
 
 inline PlayerWeaponSkill getWeaponSkillID(uint8_t weapon)
@@ -114,7 +114,7 @@ inline PlayerWeaponSkill getWeaponSkillID(uint8_t weapon)
 		PlayerWeaponSkill_Sniper // 34
 	};
 
-	if (!WeaponSlotData(weapon).shootable())
+	if (!WeaponSlotData(weapon).shootable() || weapon > PlayerWeapon_Sniper)
 	{
 		return PlayerWeaponSkill_Invalid;
 	}
